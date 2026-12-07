@@ -49,6 +49,7 @@ CONFIG = {
         "Max Sortino ratio": "sortino",
         "Risk parity (equal risk contribution)": "riskparity",
         "Max diversification ratio": "diversification",
+        "Equal weight (1/N)": "equal",
     },
 }
 
@@ -150,6 +151,9 @@ def solve(obj, n, max_w, extra_cons=None):
 def optimize_portfolio(kind, mu, cov, rf, max_w, theta, target, beta, R, af):
     n = len(mu)
     vols = np.sqrt(np.diag(cov))
+    if kind == "equal":
+        # equal weight: every selected asset gets 1/N, no estimation and no solver needed
+        return np.full(n, 1.0 / n), True
     if kind == "sharpe":
         return max_sharpe(mu, cov, rf, max_w), True
     if kind == "utility":
@@ -399,6 +403,9 @@ if st.button("Optimize", type="primary"):
         w = np.clip(w, 0.0, None)
         w = w / w.sum()
         rep = portfolio_report(w, mu, cov, rf, theta, R, ann_factor, beta)
+        # equal-weight (1/N) portfolio of the same assets, shown in the chart for comparison
+        w_eq = np.full(len(names), 1.0 / len(names))
+        eq_ret, eq_vol, _ = portfolio_stats(w_eq, mu, cov, rf)
         frontier = (efficient_frontier(mu, cov, max_w, CONFIG["frontier_points"])
                     if show_frontier else [])
 
@@ -433,7 +440,7 @@ if st.button("Optimize", type="primary"):
 
     left, right = st.columns(2)
     with left:
-        st.subheader("Optimal weights")
+        st.subheader("Weights" if opt_kind == "equal" else "Optimal weights")
         st.dataframe(table.style.format({k: v for k, v in fmt.items() if k in table}),
                      hide_index=True, width="stretch")
     with right:
@@ -444,6 +451,9 @@ if st.button("Optimize", type="primary"):
                     label="Efficient frontier")
         ax.scatter(vols, mu, s=15, color="grey", label="Single assets")
         ax.scatter([rep["vol"]], [rep["ret"]], color="red", zorder=5, label="Portfolio")
+        if opt_kind != "equal":
+            ax.scatter([eq_vol], [eq_ret], color="green", marker="s", zorder=5,
+                       label="Equal weight (1/N)")
         ax.set_xlabel("Volatility")
         ax.set_ylabel("Expected return")
         ax.legend()
@@ -452,6 +462,8 @@ if st.button("Optimize", type="primary"):
     st.info("Notes: results are based on historical data and are in-sample, "
             "so they say nothing reliable about future performance. "
             "Utility is U = expected return - (θ / 2) x variance. "
+            "Equal weight (1/N) gives every selected asset the same weight and uses no "
+            "estimates; the weight cap must be at least 1/N. "
             "Using today's index constituents introduces survivorship bias.")
 
 # ---------------------------------------------------------------
@@ -474,4 +486,9 @@ if st.button("Optimize", type="primary"):
 #        converged but the weights are valid,
 #        CONFIG extended; v1.0 functions portfolio_stats, max_sharpe,
 #        efficient_frontier and load_prices unchanged.
+# v1.2 - Added: optimizer "Equal weight (1/N)" (key "equal" in CONFIG["optimizers"])
+#        in optimize_portfolio, returning 1/N for every selected asset;
+#        green 1/N point in the risk-return chart for every other optimizer
+#        (w_eq, eq_ret, eq_vol after portfolio_report); table title "Weights"
+#        for 1/N; one sentence on 1/N in the notes. Everything else unchanged.
 # ---------------------------------------------------------------
